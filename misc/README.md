@@ -17,6 +17,26 @@ top-level `README.md` for the pipeline itself).
   similarity analysis (`MD/`) and for the PubChem/ChEMBL cross-referencing
   (`PubChem_analysis/`).
 
+## Where these scripts read their inputs
+
+The pipeline writes its results wherever you point `--output_dir`; these scripts
+default to the layout used for the paper and take a CLI flag to override it:
+
+| Flag | Default | Produced by |
+|---|---|---|
+| `--results_dir` | `STRIPES2SMILES/results_finetune` | `run_finetuning.py` / `extract_test_and_generate.py` `--output_dir` |
+| `--similarity_dir` | `STRIPES_similarity/results` | `STRIPES_similarity/similarity_function_hungarian.py` (`<DATASET>/results.csv`) |
+| `--tsne_results` | `t-SNE/results_tsne/best_configuration_results.csv` | `t-SNE/tsne_stripes_gridsearch.py` `--output_dir` |
+| `--data_dir` | `data` | this repository |
+| `--md_dir` | `MD` | this repository |
+| `--figures_dir` / `--output_dir` | `figures` / alongside the input | — |
+
+A missing input is reported with the flag to pass; no script silently produces
+nothing. Run any of them with `--help` for the exact list.
+
+Scripts that draw figures save them to disk and do not open a window, so they
+can run unattended (`MPLBACKEND=Agg` is not required).
+
 ## Analyses behind statistics quoted in the paper
 
 - **`input_output_tanimoto.py`** — for each target, computes the ECFP Tanimoto

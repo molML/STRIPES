@@ -1,3 +1,4 @@
+import argparse
 from pathlib import Path
 
 import pandas as pd
@@ -5,8 +6,29 @@ from scipy.stats import spearmanr
 import matplotlib.pyplot as plt
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
-CSV_PATH = _REPO_ROOT / "t-SNE" / "results_tsne" / "best_configuration_results.csv"
-OUT_PATH = _REPO_ROOT / "figures" / "spearman_correlation_heatmap.png"
+
+_parser = argparse.ArgumentParser(description="Spearman correlation between t-SNE "
+                                              "coordinates and molecular properties.")
+_parser.add_argument(
+    "--tsne_results",
+    default=str(_REPO_ROOT / "t-SNE" / "results_tsne" / "best_configuration_results.csv"),
+    help="best_configuration_results.csv written by t-SNE/tsne_stripes_gridsearch.py "
+         "into its --output_dir (default: %(default)s).",
+)
+_parser.add_argument(
+    "--output", default=str(_REPO_ROOT / "figures" / "spearman_correlation_heatmap.png"),
+    help="Output heatmap path (default: %(default)s).",
+)
+_args = _parser.parse_args()
+
+CSV_PATH = Path(_args.tsne_results)
+OUT_PATH = Path(_args.output)
+if not CSV_PATH.is_file():
+    raise SystemExit(
+        f"t-SNE results not found: {CSV_PATH}\n"
+        f"Pass --tsne_results <your tsne --output_dir>/best_configuration_results.csv."
+    )
+OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
 
 PROPERTIES = [
     "mean_hydropathy",

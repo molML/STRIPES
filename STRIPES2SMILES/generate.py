@@ -36,10 +36,15 @@ pretrained STRIPES vocabulary, so no extra vocab files are needed beyond
 
 Output CSV columns
 ------------------
+    mol_id           — identifier from the input CSV (empty otherwise)
+    can_smiles       — reference SMILES from the input CSV (empty otherwise)
     stripes          — input STRIPES sequence
     rank             — molecule rank (1 = best beam score)
     smiles           — generated SMILES string
+    canonical_smiles — RDKit-canonicalized generated SMILES (empty if invalid)
     is_valid         — True/False (RDKit validation)
+
+A companion `<output>_metrics.json` holds validity, uniqueness and novelty.
 """
 
 import argparse
@@ -227,7 +232,6 @@ def generate(args):
 
     # ── Metrics (validity, uniqueness, novelty) ──────────────────────────
     metrics = compute_metrics(df_out, can_smiles_list)
-    metrics_path = output_path.with_suffix("").with_suffix("") / (output_path.stem + "_metrics.json")
     metrics_path = output_path.with_name(output_path.stem + "_metrics.json")
     with open(metrics_path, "w") as f:
         json.dump(metrics, f, indent=2)

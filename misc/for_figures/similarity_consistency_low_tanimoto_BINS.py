@@ -3,6 +3,7 @@
 bins, for each target dataset (Fig. 2b).
 """
 
+import argparse
 from pathlib import Path
 
 import pandas as pd
@@ -17,6 +18,32 @@ import warnings
 warnings.filterwarnings('ignore')
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+
+_parser = argparse.ArgumentParser(description=__doc__)
+_parser.add_argument(
+    "--similarity_dir", default=str(_REPO_ROOT / 'STRIPES_similarity' / 'results'),
+    help="Directory holding <DATASET>/results.csv, the all-vs-all output of "
+         "STRIPES_similarity/similarity_function_hungarian.py (default: %(default)s).",
+)
+_parser.add_argument(
+    "--data_dir", default=str(_REPO_ROOT / 'data'),
+    help="Directory holding <DATASET>/dataset.csv (default: %(default)s).",
+)
+_parser.add_argument(
+    "--figures_dir", default=str(_REPO_ROOT / 'figures'),
+    help="Where the heatmaps are written (default: %(default)s).",
+)
+_args = _parser.parse_args()
+
+SIMILARITY_DIR = Path(_args.similarity_dir)
+DATA_DIR = Path(_args.data_dir)
+FIG_DIR = Path(_args.figures_dir)
+if not SIMILARITY_DIR.is_dir():
+    raise SystemExit(
+        f"Pairwise similarity results not found: {SIMILARITY_DIR}\n"
+        f"Pass --similarity_dir <folder with <DATASET>/results.csv>."
+    )
+FIG_DIR.mkdir(parents=True, exist_ok=True)
 
 mpl.rcParams['font.family'] = 'sans-serif'
 mpl.rcParams['font.sans-serif'] = ['Arial']
@@ -33,7 +60,7 @@ for dataset in datasets:
     print(f"Loading data for {dataset}...")
 
     # Load data
-    df = pd.read_csv(_REPO_ROOT / 'data' / dataset / 'dataset.csv')
+    df = pd.read_csv(DATA_DIR / dataset / 'dataset.csv')
     smiles_list = df['smiles'].tolist()
     mols = [Chem.MolFromSmiles(smiles) for smiles in smiles_list]
     _morgan_gen = rdFingerprintGenerator.GetMorganGenerator(radius=2, fpSize=2048)
@@ -61,7 +88,7 @@ for dataset in datasets:
     tanimoto_df = pd.DataFrame(data)
 
     # Load STRIPES
-    df_stripes = pd.read_csv(_REPO_ROOT / 'STRIPES_similarity' / 'results' / dataset / 'results.csv')
+    df_stripes = pd.read_csv(SIMILARITY_DIR / dataset / 'results.csv')
     df_stripes = df_stripes[~df_stripes.isin(['ERROR']).any(axis=1)]
     df_stripes = df_stripes[df_stripes['smiles1'] != df_stripes['smiles2']]
     df_stripes['pair_key'] = df_stripes.apply(
@@ -174,7 +201,7 @@ cbar.set_label('Median ΔpKi / ΔpEC50', rotation=90, labelpad=25,
 cbar.ax.tick_params(labelsize=22)
 
 plt.subplots_adjust(left=0.04, right=0.90, top=0.92, bottom=0.15, wspace=0.01)
-fig.savefig(_REPO_ROOT / 'figures' / 'heatmap1_median_dpki.svg', format='svg', bbox_inches='tight')
+fig.savefig(FIG_DIR / 'heatmap1_median_dpki.svg', format='svg', bbox_inches='tight')
 plt.show()
 
 #%% ============================================================
@@ -258,7 +285,7 @@ cbar.set_label('Median ΔpKi / ΔpEC50', rotation=90, labelpad=25,
 cbar.ax.tick_params(labelsize=22)
 
 plt.subplots_adjust(left=0.04, right=0.90, top=0.92, bottom=0.15, wspace=0.01)
-fig.savefig(_REPO_ROOT / 'figures' / 'heatmap2_median_dpki_n_std.svg', format='svg', bbox_inches='tight')
+fig.savefig(FIG_DIR / 'heatmap2_median_dpki_n_std.svg', format='svg', bbox_inches='tight')
 plt.show()
 
 #%% ============================================================

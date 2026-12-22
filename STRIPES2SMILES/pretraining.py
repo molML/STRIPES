@@ -20,22 +20,31 @@ def tokenize_stripes(stripes_seq):
     """Tokenize a STRIPES sequence into a list of string tokens.
 
     Format: atoms separated by ';', interactions separated by '.'
-    Each atom has 11 features.
+    Each atom carries one token per MD frame; the model expects the 11 frames
+    the datasets were extracted with, so only the first 11 are kept.
+
+    Atoms with fewer than 11 frames are dropped rather than padded — the
+    released checkpoints were trained with this behaviour, so changing it would
+    invalidate them. Use `count_short_atoms` to report how much is dropped.
     """
     atoms = stripes_seq.split(';')
     tokens = ['<STRIPES>']
 
     for atom in atoms:
         atom_features = atom.split('.')
-        if len(atom_features) >= 11:      
-            for i in range(11):
-                if i < len(atom_features):   
-                    tokens.append(atom_features[i])
-                else:
-                    tokens.append('<MISSING>')
+        if len(atom_features) >= 11:
+            tokens.extend(atom_features[:11])
             tokens.append('<ATOM_SEP>')
 
-    return tokens[:-1] if len(tokens) > 1 else ['<STRIPES>', '<EMPTY>'] 
+    return tokens[:-1] if len(tokens) > 1 else ['<STRIPES>', '<EMPTY>']
+
+
+def count_short_atoms(stripes_seq):
+    """Number of atoms in a sequence that tokenize_stripes discards (<11 frames)."""
+    return sum(
+        1 for atom in stripes_seq.split(';')
+        if atom.strip() and len(atom.split('.')) < 11
+    )
 
 
 def build_stripes_vocab(stripes_sequences, min_freq=1, max_len=1200):
@@ -91,13 +100,20 @@ class STRIPESPretrainingDataset(Dataset):
         self.vocab_size = len(vocab)
 
         self.sequences = []
+        dropped_atoms = 0
         for seq in stripes_sequences:
             tokens = tokenize_stripes(seq)
             if len(tokens) <= max_len:
                 self.sequences.append(seq)
+                dropped_atoms += count_short_atoms(seq)
 
+        n_too_long = len(stripes_sequences) - len(self.sequences)
         print(f"Dataset: {len(self.sequences)} sequences "
               f"(filtered from {len(stripes_sequences)}, max_len={max_len})")
+        if n_too_long:
+            print(f"  {n_too_long} sequence(s) dropped for exceeding max_len={max_len}")
+        if dropped_atoms:
+            print(f"  {dropped_atoms} atom(s) dropped for having fewer than 11 frames")
 
     def __len__(self):
         return len(self.sequences)

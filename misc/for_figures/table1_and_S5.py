@@ -1,3 +1,4 @@
+import argparse
 from pathlib import Path
 
 import pandas as pd
@@ -21,7 +22,29 @@ def tanimoto(s1, s2):
     return DataStructs.TanimotoSimilarity(fp1, fp2)
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-BASE = _REPO_ROOT / 'STRIPES2SMILES' / 'results_finetune'
+
+_parser = argparse.ArgumentParser(description="Table 1 and Supp. Table S5.")
+_parser.add_argument(
+    "--results_dir", default=str(_REPO_ROOT / 'STRIPES2SMILES' / 'results_finetune'),
+    help="Directory holding <DATASET>_finetuned/comparison/ — the --output_dir given "
+         "to extract_test_and_generate.py (default: %(default)s).",
+)
+_parser.add_argument(
+    "--output_dir", default=None,
+    help="Where the per-dataset table with the tan_sim column is written "
+         "(default: alongside each generated CSV, as <name>_tan_sim.csv).",
+)
+_args = _parser.parse_args()
+
+BASE = Path(_args.results_dir)
+OUT_DIR = Path(_args.output_dir) if _args.output_dir else None
+if not BASE.is_dir():
+    raise SystemExit(
+        f"Generation results not found: {BASE}\n"
+        f"Pass --results_dir <the --output_dir you gave extract_test_and_generate.py>."
+    )
+if OUT_DIR:
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
 datasets = ['JAK1', 'AR', 'PIM1', 'PPAR']
 
 for dataset in datasets:
@@ -30,8 +53,12 @@ for dataset in datasets:
 
     # compute Tanimoto similarity between reference and generated SMILES
     df['tan_sim'] = [tanimoto(s1, s2) for s1, s2 in zip(df['can_smiles'], df['canonical_smiles'])]
-    df.to_csv(path, index=False)
-    print(f"[{dataset}] tan_sim computed and CSV updated.")
+    # Write a copy instead of overwriting the generation output in place.
+    src = Path(path)
+    out_path = (OUT_DIR / f'{dataset}_{src.stem}_tan_sim.csv') if OUT_DIR \
+        else src.with_name(src.stem + '_tan_sim.csv')
+    df.to_csv(out_path, index=False)
+    print(f"[{dataset}] tan_sim computed → {out_path}")
 
     valid = df.dropna(subset=['tan_sim'])
     total = len(df)
