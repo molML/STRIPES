@@ -79,7 +79,15 @@ def atom_multiset_similarity_optimized(vec1: List[int], vec2: List[int]) -> floa
 
 
 def hungarian_similarity(vecs1: List[List[int]], vecs2: List[List[int]]) -> float:
-    """Similarity with exclusive 1-to-1 matching via the Hungarian algorithm."""
+    """Similarity with exclusive 1-to-1 matching via the Hungarian algorithm.
+
+    The score is the sum of the matched per-atom Jaccard similarities divided by
+    max(n_A, n_B), multiplied by (max - |n_A - n_B|) / max. A difference in atom
+    count therefore lowers the score twice: once through the denominator and
+    once through that factor. This is deliberate — it is the definition the
+    published results were computed with — and both copies of this function
+    (STRIPES_similarity/ and MD/) implement it identically.
+    """
     n_A = len(vecs1)
     n_B = len(vecs2)
 

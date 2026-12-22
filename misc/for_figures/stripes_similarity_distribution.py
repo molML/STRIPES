@@ -5,6 +5,7 @@ Combined violin/box plot (Fig. 3b):
   - MD-derived de novo design similarity
 Distributions within each dataset are shown side by side.
 """
+import argparse
 from pathlib import Path
 
 import pandas as pd
@@ -22,13 +23,50 @@ datasets = ['JAK1', 'PIM1' ,'PPAR', 'AR' ]
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
-_pim1_sim = pd.read_csv(_REPO_ROOT / 'MD' / 'PIM1' / 'results_sim.csv')
+_parser = argparse.ArgumentParser(description=__doc__)
+_parser.add_argument(
+    "--similarity_dir", default=str(_REPO_ROOT / 'STRIPES_similarity' / 'results'),
+    help="Directory holding <DATASET>/results.csv, the all-vs-all output of "
+         "STRIPES_similarity/similarity_function_hungarian.py (default: %(default)s).",
+)
+_parser.add_argument(
+    "--results_dir", default=str(_REPO_ROOT / 'STRIPES2SMILES' / 'results_finetune'),
+    help="Directory holding <DATASET>_finetuned/comparison/ — the --output_dir given "
+         "to extract_test_and_generate.py (default: %(default)s).",
+)
+_parser.add_argument(
+    "--md_dir", default=str(_REPO_ROOT / 'MD'),
+    help="Directory holding <DATASET>/results_sim.csv (default: %(default)s).",
+)
+_parser.add_argument(
+    "--data_dir", default=str(_REPO_ROOT / 'data'),
+    help="Directory holding <DATASET>/dataset.csv (default: %(default)s).",
+)
+_parser.add_argument(
+    "--figures_dir", default=str(_REPO_ROOT / 'figures'),
+    help="Where the figure is written (default: %(default)s).",
+)
+_args = _parser.parse_args()
+
+SIMILARITY_DIR = Path(_args.similarity_dir)
+RESULTS_DIR = Path(_args.results_dir)
+MD_DIR = Path(_args.md_dir)
+DATA_DIR = Path(_args.data_dir)
+FIG_DIR = Path(_args.figures_dir)
+for _path, _flag in ((SIMILARITY_DIR, '--similarity_dir'),
+                     (RESULTS_DIR, '--results_dir'),
+                     (MD_DIR, '--md_dir')):
+    if not _path.is_dir():
+        raise SystemExit(f"Directory not found: {_path}\nPass {_flag}.")
+FIG_DIR.mkdir(parents=True, exist_ok=True)
+
+_pim1_sim = pd.read_csv(MD_DIR / 'PIM1' / 'results_sim.csv')
 _pim1_sim = _pim1_sim[_pim1_sim['canonical_smiles'].fillna('').str.len() >= 10]
-_jak1_sim = pd.read_csv(_REPO_ROOT / 'MD' / 'JAK1' / 'results_sim.csv')
+_jak1_sim = pd.read_csv(MD_DIR / 'JAK1' / 'results_sim.csv')
 _jak1_sim = _jak1_sim[_jak1_sim['canonical_smiles'].fillna('').str.len() >= 10]
-_ar_sim = pd.read_csv(_REPO_ROOT / 'MD' / 'AR' / 'results_sim.csv')
+_ar_sim = pd.read_csv(MD_DIR / 'AR' / 'results_sim.csv')
 _ar_sim = _ar_sim[_ar_sim['canonical_smiles'].fillna('').str.len() >= 10]
-_ppar_sim = pd.read_csv(_REPO_ROOT / 'MD' / 'PPAR' / 'results_sim.csv')
+_ppar_sim = pd.read_csv(MD_DIR / 'PPAR' / 'results_sim.csv')
 _ppar_sim = _ppar_sim[_ppar_sim['canonical_smiles'].fillna('').str.len() >= 10]
 
 similarity_MD = {
@@ -42,8 +80,8 @@ COLOR_INTERNAL   = '#5B8DB8'   # blue   – internal
 COLOR_TWOSTRIPES = '#C96A4E'   # orange – convergent inputs
 COLOR_MD         = '#5A9B6A'   # green  – MD similarity
 
-TOKEN_DICT_PATH = _REPO_ROOT / 'data' / 'stripes_tokens2label.json'
-BASE_PATH       = _REPO_ROOT / 'STRIPES_similarity' / 'results'
+TOKEN_DICT_PATH = DATA_DIR / 'stripes_tokens2label.json'
+BASE_PATH       = SIMILARITY_DIR
 
 
 # ── Similarity functions ──────────────────────────────────────────────────────
@@ -154,8 +192,8 @@ all_similarity_results = []
 
 for dataset in datasets:
     df_generated = pd.read_csv(
-        _REPO_ROOT / 'STRIPES2SMILES' / 'results_finetune'
-        / f'{dataset}_finetuned' / 'comparison' / 'generated_beam15_N5_T1.4_step0.5.csv'
+        RESULTS_DIR / f'{dataset}_finetuned' / 'comparison'
+        / 'generated_beam15_N5_T1.4_step0.5.csv'
     )
     df_generated = df_generated[df_generated['canonical_smiles'].fillna('').str.len() >= 10]
     df_grouped = df_generated.groupby('canonical_smiles').agg(
@@ -170,7 +208,7 @@ for dataset in datasets:
     }
     print(f"\n[{dataset}] SMILES generated from multiple inputs: {len(predicted_to_inputs)}")
 
-    df_stripes = pd.read_csv(_REPO_ROOT / 'data' / dataset / 'dataset.csv')
+    df_stripes = pd.read_csv(DATA_DIR / dataset / 'dataset.csv')
     smiles_to_stripes = dict(zip(df_stripes['can_smiles'], df_stripes['STRIPES']))
 
     predicted_to_inputs_with_stripes = {}
@@ -196,13 +234,29 @@ for dataset in datasets:
                 'similarity':   similarity,
             })
 
-    df_results = pd.DataFrame(results)
-    df_results = df_results[df_results['predicted_smiles'] != 'INVALID']
+    df_results = pd.DataFrame(
+        results,
+        columns=['predicted_smiles', 'can_smiles_1', 'can_smiles_2', 'similarity'],
+    )
+    if df_results.empty:
+        print(f"[{dataset}] no molecule generated from more than one input — "
+              f"no two-stripes pairs for this dataset.")
+    else:
+        df_results = df_results[df_results['predicted_smiles'] != 'INVALID']
     df_results['dataset'] = dataset
     print(f"[{dataset}] two-stripes: {len(df_results)} pairs")
     all_similarity_results.append(df_results)
 
 df_all_stripes = pd.concat(all_similarity_results, ignore_index=True)
+
+if df_all_stripes.empty:
+    raise SystemExit(
+        "No two-stripes pairs in any dataset: no generated molecule came from more "
+        "than one input whose STRIPES is in data/<DATASET>/dataset.csv. The middle "
+        "distribution of Fig. 3b cannot be drawn. Check that --results_dir points at "
+        "the full generation sweep (generated_beam15_N5_T1.4_step0.5.csv) and that "
+        "--data_dir holds the matching datasets."
+    )
 
 
 # ── 2b) Mann-Whitney U test (internal vs two-stripes) ────────────────────────
@@ -324,8 +378,6 @@ ax.set_ylim(0, 1.18)
 ax.spines[['top', 'right']].set_visible(False)
 
 plt.tight_layout()
-plt.savefig(
-    _REPO_ROOT / 'figures' / 'combined_similarity_plot.svg',
-    dpi=150, bbox_inches='tight'
-)
-plt.show()
+_out = FIG_DIR / 'combined_similarity_plot.svg'
+plt.savefig(_out, dpi=150, bbox_inches='tight')
+print(f"Figure saved → {_out}")

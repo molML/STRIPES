@@ -78,7 +78,15 @@ def atom_multiset_similarity_optimized(vec1: List[int], vec2: List[int]) -> floa
 
 
 def hungarian_similarity(vecs1: List[List[int]], vecs2: List[List[int]]) -> float:
-    """Similarity with exclusive 1-to-1 matching via the Hungarian algorithm."""
+    """Similarity with exclusive 1-to-1 matching via the Hungarian algorithm.
+
+    The score is the sum of the matched per-atom Jaccard similarities divided by
+    max(n_A, n_B), multiplied by (max - |n_A - n_B|) / max. A difference in atom
+    count therefore lowers the score twice: once through the denominator and
+    once through that factor. This is deliberate — it is the definition the
+    published results were computed with — and both copies of this function
+    (STRIPES_similarity/ and MD/) implement it identically.
+    """
     n_A = len(vecs1)
     n_B = len(vecs2)
 
@@ -118,16 +126,30 @@ def compare_STRIPES_direct(vecs1: List[List[int]], vecs2: List[List[int]]) -> fl
     return hungarian_similarity(vecs1, vecs2)
 
 
-def filter_valid_STRIPES(df: pd.DataFrame, max_length: int = 3000) -> pd.DataFrame:
-    """Filter and clean valid STRIPES sequences."""
+def filter_valid_STRIPES(df: pd.DataFrame, max_chars: int = 3000) -> pd.DataFrame:
+    """Drop empty STRIPES sequences, and optionally very long ones.
+
+    `max_chars` counts *characters*, not tokens (`parse_stripe` caps tokens
+    separately). 0 disables the length filter; any sequence it removes is
+    reported, so nothing is dropped silently.
+    """
     print("Filtering STRIPES sequences...")
 
+    n_start = len(df)
     df_clean = df.dropna(subset=['STRIPES'])
     df_clean = df_clean[df_clean['STRIPES'].str.strip() != '']
+    n_empty = n_start - len(df_clean)
 
-    df_clean = df_clean[df_clean['STRIPES'].str.len() < max_length]
+    if max_chars and max_chars > 0:
+        before = len(df_clean)
+        df_clean = df_clean[df_clean['STRIPES'].str.len() < max_chars]
+        n_long = before - len(df_clean)
+        if n_long:
+            print(f"  {n_long} sequence(s) dropped for exceeding --max-chars={max_chars}")
 
-    print(f"Sequences after filtering: {len(df)} -> {len(df_clean)}")
+    if n_empty:
+        print(f"  {n_empty} sequence(s) dropped as empty/NaN")
+    print(f"Sequences after filtering: {n_start} -> {len(df_clean)}")
     return df_clean
 
 
@@ -136,6 +158,13 @@ if __name__ == "__main__":
     parser.add_argument('--dataset', required=True, help="Path to the dataset CSV file.")
     parser.add_argument('--token-index', required=True, help="Path to the token-to-index JSON file.")
     parser.add_argument('--output', required=True, help="Path to the output CSV file.")
+    parser.add_argument('--max-chars', type=int, default=3000,
+                        help="Drop sequences longer than this many CHARACTERS "
+                             "(default: 3000, the value the published results used; "
+                             "0 disables the filter).")
+    parser.add_argument('--max-tokens', type=int, default=3000,
+                        help="Treat a sequence with more than this many TOKENS as "
+                             "unparseable (default: 3000).")
     args = parser.parse_args()
 
     start_time = time.time()
@@ -154,7 +183,7 @@ if __name__ == "__main__":
         print("Error: column 'STRIPES' not found in the dataset")
         exit(1)
 
-    df_clean = filter_valid_STRIPES(df)
+    df_clean = filter_valid_STRIPES(df, max_chars=args.max_chars)
 
     print(f"Number of filtered STRIPES sequences: {len(df_clean)}")
 
@@ -167,7 +196,7 @@ if __name__ == "__main__":
 
     for idx, row in df_clean.iterrows():
         stripe_str = row['STRIPES']
-        parsed = parse_stripe(stripe_str)
+        parsed = parse_stripe(stripe_str, max_tokens=args.max_tokens)
 
         if parsed:  # Only if parsing succeeded
             vectors = precompute_atom_vectors(parsed, token_to_index)
@@ -184,8 +213,9 @@ if __name__ == "__main__":
         else:
             invalid_count += 1
 
-        if len(valid_data) % 1000 == 0:
-            print(f"Preprocessed {len(valid_data)} valid sequences")
+        n_seen = len(valid_data) + invalid_count
+        if n_seen % 1000 == 0:
+            print(f"Preprocessed {n_seen} sequences ({len(valid_data)} valid)")
 
     n_valid = len(valid_data)
     print(f"Preprocessing complete. Valid: {n_valid}, Invalid: {invalid_count}")

@@ -4,6 +4,7 @@ Computes 27 physicochemical descriptors per molecule and overlays kernel density
 for active (pKi >= 6), inactive (pKi < 6), and STRIPES-generated compounds, per target.
 """
 
+import argparse
 from pathlib import Path
 
 import pandas as pd
@@ -19,6 +20,32 @@ import warnings
 warnings.filterwarnings('ignore')
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+
+_parser = argparse.ArgumentParser(description=__doc__)
+_parser.add_argument(
+    "--results_dir", default=str(_REPO_ROOT / 'STRIPES2SMILES' / 'results_finetune'),
+    help="Directory holding <DATASET>_finetuned/comparison/all_generated_combined/ "
+         "(default: %(default)s).",
+)
+_parser.add_argument(
+    "--data_dir", default=str(_REPO_ROOT / 'data'),
+    help="Directory holding <DATASET>/dataset.csv (default: %(default)s).",
+)
+_parser.add_argument(
+    "--figures_dir", default=str(_REPO_ROOT / 'figures' / 'descriptors'),
+    help="Where the KDE figures are written (default: %(default)s).",
+)
+_args = _parser.parse_args()
+
+RESULTS_DIR = Path(_args.results_dir)
+DATA_DIR = Path(_args.data_dir)
+FIG_DIR = Path(_args.figures_dir)
+if not RESULTS_DIR.is_dir():
+    raise SystemExit(
+        f"Generation results not found: {RESULTS_DIR}\n"
+        f"Pass --results_dir <the --output_dir you gave extract_test_and_generate.py>."
+    )
+FIG_DIR.mkdir(parents=True, exist_ok=True)
 
 sns.set_style("whitegrid")
 plt.rcParams['font.size'] = 22
@@ -136,12 +163,12 @@ for dataset in datasets:
     print("=" * 80)
 
     # --- Load data ---
-    df = pd.read_csv(_REPO_ROOT / 'data' / dataset / 'dataset.csv')
+    df = pd.read_csv(DATA_DIR / dataset / 'dataset.csv')
     print(f"✓ Main dataset: {len(df)} molecules")
 
     df_docking = pd.read_csv(
-        _REPO_ROOT / 'STRIPES2SMILES' / 'results_finetune'
-        / f'{dataset}_finetuned' / 'comparison' / 'all_generated_combined' / 'all_unique_molecules.csv'
+        RESULTS_DIR / f'{dataset}_finetuned' / 'comparison'
+        / 'all_generated_combined' / 'all_unique_molecules.csv'
     )
     print(f"✓ Generated molecules dataset: {len(df_docking)} molecules")
 
@@ -257,7 +284,7 @@ for dataset in datasets:
     plt.tight_layout()
     plt.subplots_adjust(bottom=0.15)
 
-    output_path = _REPO_ROOT / 'figures' / 'descriptors' / f'{dataset}_descriptors_kde_distributions.png'
+    output_path = FIG_DIR / f'{dataset}_descriptors_kde_distributions.png'
     plt.savefig(output_path, dpi=300, bbox_inches='tight')
     plt.close(fig)
     print(f"\n✓ Figure saved: {output_path}")

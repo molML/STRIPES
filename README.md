@@ -171,9 +171,11 @@ python STRIPES2SMILES/run_finetuning.py \
     --n_trials 100
 ```
 
-Each dataset directory must contain a `dataset.csv` with columns: `STRIPES`, `can_smiles`, `pKi` (`mol_id` is optional — auto-generated from the row index if missing). Only rows with `pKi >= 6.0` are used for finetuning.
+Each dataset directory must contain a `dataset.csv` with columns: `STRIPES`, `can_smiles`, `pKi` (`mol_id` is optional — auto-generated from the row index if missing). Only rows with `pKi >= 6.0` are used for finetuning; at least 100 usable rows are needed, otherwise every Optuna trial returns `inf`.
 
-**Outputs per dataset in `results_fine/`:**
+Training length is adjustable: `--trial_epochs 25` (epochs per Optuna trial), `--epochs 500` (final training), `--early_stopping_patience 10`, `--optuna_timeout 36000`. Lower them for a quick smoke test.
+
+**Outputs per dataset in `results_fine/<DATASET>_finetuned/`:**
 - `<DATASET>_model.pth` — finetuned model checkpoint
 - `<DATASET>_config.json` — model config and best Optuna hyperparameters
 - `<DATASET>_optuna.json` — full Optuna trial log
@@ -181,6 +183,9 @@ Each dataset directory must contain a `dataset.csv` with columns: `STRIPES`, `ca
 - `<DATASET>_test_set.csv` — held-out test set (`mol_id`, `STRIPES`, `can_smiles`), used as input for generation (see 3c below)
 - `<DATASET>_metrics.json` — training stats
 - `<DATASET>_plots.png` — training/validation loss curves
+
+and, directly in `results_fine/`:
+- `smiles_vocab.pkl` — shared SMILES vocabulary
 - `summary.json` — aggregated metrics across all datasets
 
 ### 3c — Batch generation over test sets
@@ -220,7 +225,7 @@ Generate SMILES from the perturbed sequences using the standard generation scrip
 
 ```bash
 python STRIPES2SMILES/generate.py \
-    --finetuned_model  results_fine/PIM1_model.pth \
+    --finetuned_model  results_fine/PIM1_finetuned/PIM1_model.pth \
     --pretrained_model results_pre/pretrained_stripes_encoder.pth \
     --pretrained_vocab results_pre/stripes_vocab.pkl \
     --input_csv        STRIPES2SMILES/causal_generation/PIM1/stripes.txt \
@@ -236,7 +241,7 @@ For ad-hoc generation from a single sequence, a CSV (column `stripes`/`STRIPES`)
 ```bash
 # Single sequence
 python STRIPES2SMILES/generate.py \
-    --finetuned_model  results_fine/PPAR_model.pth \
+    --finetuned_model  results_fine/PPAR_finetuned/PPAR_model.pth \
     --pretrained_model results_pre/pretrained_stripes_encoder.pth \
     --pretrained_vocab results_pre/stripes_vocab.pkl \
     --sequence "<stripes_string>" \
@@ -244,7 +249,7 @@ python STRIPES2SMILES/generate.py \
 
 # Batch from CSV
 python STRIPES2SMILES/generate.py \
-    --finetuned_model  results_fine/PPAR_model.pth \
+    --finetuned_model  results_fine/PPAR_finetuned/PPAR_model.pth \
     --pretrained_model results_pre/pretrained_stripes_encoder.pth \
     --pretrained_vocab results_pre/stripes_vocab.pkl \
     --input_csv data/PPAR/dataset.csv \

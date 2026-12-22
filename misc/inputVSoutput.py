@@ -1,3 +1,4 @@
+import argparse
 import os
 import glob
 from pathlib import Path
@@ -14,9 +15,28 @@ mpl.rcParams['font.family'] = 'sans-serif'
 mpl.rcParams['font.sans-serif'] = ['Arial']
 
 # ── Paths ──────────────────────────────────────────────────────────────────────
-BASE_DIR = str(Path(__file__).resolve().parent.parent / "STRIPES2SMILES" / "results_finetune")
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+
+_parser = argparse.ArgumentParser(description=__doc__)
+_parser.add_argument(
+    "--results_dir", default=str(_REPO_ROOT / "STRIPES2SMILES" / "results_finetune"),
+    help="Directory holding <DATASET>_finetuned/ — the --output_dir given to "
+         "run_finetuning.py / extract_test_and_generate.py (default: %(default)s).",
+)
+_parser.add_argument(
+    "--output_dir", default=None,
+    help="Where the merged tables and plots go (default: <results_dir>/all_results_merged).",
+)
+_args = _parser.parse_args()
+
+BASE_DIR = _args.results_dir
 TARGETS  = ["AR_finetuned", "PIM1_finetuned", "PPAR_finetuned", "JAK1_finetuned"]
-OUT_DIR  = os.path.join(BASE_DIR, "all_results_merged")
+if not os.path.isdir(BASE_DIR):
+    raise SystemExit(
+        f"Generation results not found: {BASE_DIR}\n"
+        f"Pass --results_dir <the --output_dir you gave run_finetuning.py>."
+    )
+OUT_DIR  = _args.output_dir or os.path.join(BASE_DIR, "all_results_merged")
 os.makedirs(OUT_DIR, exist_ok=True)
 
 # ── 1. Merge all valid CSVs ────────────────────────────────────────────────────

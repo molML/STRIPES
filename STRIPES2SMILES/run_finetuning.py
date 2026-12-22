@@ -162,7 +162,8 @@ def load_and_split_by_mol_id(dataset_path: str, dataset_name: str):
 # ---------------------------------------------------------------------------
 
 def objective(trial, dataset_path, dataset_name, pretrained_model_path,
-              pretrained_vocab_path, pretrained_vocab, smiles_vocab, device):
+              pretrained_vocab_path, pretrained_vocab, smiles_vocab, device,
+              trial_epochs=25):
     lr              = trial.suggest_float("lr", 1e-6, 1e-3, log=True)
     freeze_layers   = trial.suggest_int("freeze_encoder_layers", 0, 4)
     n_decoder_layers = trial.suggest_int("n_decoder_layers", 4, 8)
@@ -176,6 +177,11 @@ def objective(trial, dataset_path, dataset_name, pretrained_model_path,
             dataset_path, dataset_name
         )
         if len(df_clean) < 100:
+            logger.warning(
+                f"{dataset_name}: only {len(df_clean)} usable rows after filtering "
+                f"(STRIPES/can_smiles present, pKi >= 6.0); at least 100 are required. "
+                f"Every trial will return inf and the search result is meaningless."
+            )
             return float("inf")
 
         stripes = df_clean["STRIPES"].tolist()
@@ -244,7 +250,7 @@ def objective(trial, dataset_path, dataset_name, pretrained_model_path,
 
         best_val = float("inf")
         patience = 0
-        for epoch in range(25):
+        for epoch in range(trial_epochs):
             trainer.train_epoch()
             val_loss = trainer.validate()
             trainer.scheduler.step(val_loss)
@@ -277,7 +283,9 @@ def objective(trial, dataset_path, dataset_name, pretrained_model_path,
 
 def run_finetuning(dataset_name, dataset_path, pretrained_path,
                    pretrained_vocab_path, pretrained_vocab,
-                   smiles_vocab, results_base_path, n_trials, device):
+                   smiles_vocab, results_base_path, n_trials, device,
+                   trial_epochs=25, epochs=500, early_stopping_patience=10,
+                   timeout=36000):
     """Full pipeline: Optuna search → final training → evaluation."""
 
     results_dir = Path(results_base_path) / f"{dataset_name}_finetuned"
@@ -296,9 +304,10 @@ def run_finetuning(dataset_name, dataset_path, pretrained_path,
         lambda trial: objective(
             trial, dataset_path, dataset_name, pretrained_path,
             pretrained_vocab_path, pretrained_vocab, smiles_vocab, device,
+            trial_epochs=trial_epochs,
         ),
         n_trials=n_trials,
-        timeout=36000,
+        timeout=timeout,
     )
 
     if not study.best_trial:
@@ -417,7 +426,8 @@ def run_finetuning(dataset_name, dataset_path, pretrained_path,
 
     model_path = results_dir / f"{dataset_name}_model.pth"
     trainer.fine_tune(
-        num_epochs=500, save_path=str(model_path), early_stopping_patience=10,
+        num_epochs=epochs, save_path=str(model_path),
+        early_stopping_patience=early_stopping_patience,
     )
 
     model_config = {
@@ -502,6 +512,22 @@ def parse_args():
         "--n_trials", type=int, default=100,
         help="Number of Optuna trials per dataset (default: 100).",
     )
+    parser.add_argument(
+        "--trial_epochs", type=int, default=25,
+        help="Max epochs per Optuna trial (default: 25). Lower it for a quick smoke test.",
+    )
+    parser.add_argument(
+        "--epochs", type=int, default=500,
+        help="Max epochs of the final training with the best parameters (default: 500).",
+    )
+    parser.add_argument(
+        "--early_stopping_patience", type=int, default=10,
+        help="Epochs without improvement before the final training stops (default: 10).",
+    )
+    parser.add_argument(
+        "--optuna_timeout", type=int, default=36000,
+        help="Wall-clock budget in seconds for the Optuna search per dataset (default: 36000).",
+    )
     parser.add_argument("--seed", type=int, default=42)
     return parser.parse_args()
 
@@ -549,6 +575,10 @@ if __name__ == "__main__":
                 args.pretrained_model, args.pretrained_vocab,
                 pretrained_vocab, smiles_vocab,
                 args.output_dir, args.n_trials, device,
+                trial_epochs=args.trial_epochs,
+                epochs=args.epochs,
+                early_stopping_patience=args.early_stopping_patience,
+                timeout=args.optuna_timeout,
             )
             if metrics:
                 all_results[ds_name] = metrics

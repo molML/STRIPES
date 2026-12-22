@@ -47,7 +47,7 @@ class STRIPESToSMILESModel(nn.Module):
     """
 
     def __init__(self, pretrained_encoder_path, pretrained_vocab_path,
-                 smiles_vocab_size, d_model=None, n_heads=8,
+                 smiles_vocab_size, d_model=None, n_heads=None,
                  n_decoder_layers=6, dim_ff=None, dropout=0.1,
                  freeze_encoder_layers=0):
         super().__init__()
@@ -60,6 +60,10 @@ class STRIPESToSMILESModel(nn.Module):
             d_model = self.encoder.d_model
         if dim_ff is None:
             dim_ff = self.encoder.encoder.layers[0].linear1.out_features
+        if n_heads is None:
+            # Mirror the pretrained encoder instead of assuming 8: a checkpoint
+            # trained with another head count would otherwise be mismatched.
+            n_heads = self.encoder.encoder.layers[0].self_attn.num_heads
 
         self.d_model = d_model
         self.smiles_vocab_size = smiles_vocab_size
@@ -443,6 +447,13 @@ class SMILESTranslator:
         self.model.to(device)
         self.model.eval()
 
+        # Longest STRIPES the positional encoding can embed. Inputs are
+        # truncated to it (training truncates to max_len too); without this a
+        # longer sequence crashes inside PositionalEncoding.forward.
+        self.max_src_len = cfg.get('max_len') or self.model.pos_encoding.pe.size(1)
+        self.max_src_len = min(self.max_src_len, self.model.pos_encoding.pe.size(1))
+        self._truncation_warned = False
+
     def predict(self, stripes_sequence, max_length=100, beam_size=5,
                 n_molecules=5, temperature=1.0):
         """Beam-search prediction with temperature scaling."""
@@ -450,6 +461,15 @@ class SMILESTranslator:
 
         with torch.no_grad():
             tokens = tokenize_stripes(stripes_sequence)
+            if len(tokens) > self.max_src_len:
+                if not self._truncation_warned:
+                    logger.warning(
+                        f"STRIPES sequence of {len(tokens)} tokens truncated to "
+                        f"{self.max_src_len} (model limit). Further truncations "
+                        f"are not reported."
+                    )
+                    self._truncation_warned = True
+                tokens = tokens[:self.max_src_len]
             ids = [self.pretrained_vocab.get(t, self.pretrained_vocab.get('<UNK>', 1))
                    for t in tokens]
             src = torch.tensor([ids]).to(self.device)

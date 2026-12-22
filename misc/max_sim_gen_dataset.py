@@ -1,3 +1,4 @@
+import argparse
 from pathlib import Path
 
 import pandas as pd
@@ -8,6 +9,37 @@ from rdkit.DataStructs import BulkTanimotoSimilarity
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 ACTIVITY_COLS = ['EC50_uM', 'IC50_uM', 'Ki_uM', 'Kd_uM', 'AC50_uM']
 DATASETS = ['AR', 'PIM1', 'PPAR', 'JAK1']
+
+_parser = argparse.ArgumentParser(description=__doc__)
+_parser.add_argument(
+    "--results_dir", default=str(_REPO_ROOT / "STRIPES2SMILES" / "results_finetune"),
+    help="Directory holding <DATASET>_finetuned/<DATASET>_test_set.csv — the "
+         "--output_dir given to run_finetuning.py (default: %(default)s).",
+)
+_parser.add_argument(
+    "--data_dir", default=str(_REPO_ROOT / "data"),
+    help="Directory holding <DATASET>/dataset.csv (default: %(default)s).",
+)
+_parser.add_argument(
+    "--bioactivity_dir", default=str(_REPO_ROOT / "PubChem_analysis" / "results"),
+    help="Directory holding <DATASET>_bioactivity_results.csv (default: %(default)s).",
+)
+_parser.add_argument(
+    "--output_dir", default=str(_REPO_ROOT / "PubChem_analysis" / "results" / "max_tan_similarity"),
+    help="Where the per-dataset CSVs are written (default: %(default)s).",
+)
+_args = _parser.parse_args()
+
+RESULTS_DIR = Path(_args.results_dir)
+DATA_DIR = Path(_args.data_dir)
+BIOACT_DIR = Path(_args.bioactivity_dir)
+OUT_DIR = Path(_args.output_dir)
+if not RESULTS_DIR.is_dir():
+    raise SystemExit(
+        f"Finetuning results not found: {RESULTS_DIR}\n"
+        f"Pass --results_dir <the --output_dir you gave run_finetuning.py>."
+    )
+OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def morgan_fp(smiles):
@@ -34,12 +66,14 @@ def compute_max_sim(query_smiles_series, ref_fps, ref_smiles):
 
 
 for dataset in DATASETS:
-    bioact_path = _REPO_ROOT / 'PubChem_analysis' / 'results' / f'{dataset}_bioactivity_results.csv'
-    dataset_path = _REPO_ROOT / 'data' / dataset / 'dataset.csv'
-    test_set_path = (
-        _REPO_ROOT / 'STRIPES2SMILES' / 'results_finetune'
-        / f'{dataset}_finetuned' / f'{dataset}_test_set.csv'
-    )
+    bioact_path = BIOACT_DIR / f'{dataset}_bioactivity_results.csv'
+    dataset_path = DATA_DIR / dataset / 'dataset.csv'
+    test_set_path = RESULTS_DIR / f'{dataset}_finetuned' / f'{dataset}_test_set.csv'
+    for path, flag in ((bioact_path, '--bioactivity_dir'),
+                       (dataset_path, '--data_dir'),
+                       (test_set_path, '--results_dir')):
+        if not path.is_file():
+            raise SystemExit(f"File not found: {path}\nCheck {flag}.")
 
     df_bio = pd.read_csv(bioact_path)
     df_ref = pd.read_csv(dataset_path)
@@ -72,7 +106,7 @@ for dataset in DATASETS:
     df_active['max_tanimoto_train'] = max_sims_train
     df_active['most_similar_train'] = most_sim_train
 
-    out_path = _REPO_ROOT / 'PubChem_analysis' / 'results' / 'max_tan_similarity' / f'{dataset}_bioactivity_max_sim.csv'
+    out_path = OUT_DIR / f'{dataset}_bioactivity_max_sim.csv'
     out_path.parent.mkdir(parents=True, exist_ok=True)
     df_active.to_csv(out_path, index=False)
     print(f'{dataset}: {len(df_active)} active molecules, train ref = {len(df_ref_train)}/{len(df_ref)} → {out_path}')

@@ -1,3 +1,4 @@
+import argparse
 from pathlib import Path
 
 import pandas as pd
@@ -7,8 +8,27 @@ from rdkit import Chem
 from rdkit.Chem import DataStructs, AllChem
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
-RESULTS_FINETUNE_DIR = _REPO_ROOT / "STRIPES2SMILES" / "results_finetune"
-FIG_DIR = _REPO_ROOT / "figures"
+
+_parser = argparse.ArgumentParser(description=__doc__)
+_parser.add_argument(
+    "--results_dir", default=str(_REPO_ROOT / "STRIPES2SMILES" / "results_finetune"),
+    help="Directory holding <DATASET>_finetuned/ — the --output_dir given to "
+         "run_finetuning.py / extract_test_and_generate.py (default: %(default)s).",
+)
+_parser.add_argument(
+    "--figures_dir", default=str(_REPO_ROOT / "figures"),
+    help="Where the figure is written (default: %(default)s).",
+)
+_args = _parser.parse_args()
+
+RESULTS_FINETUNE_DIR = Path(_args.results_dir)
+FIG_DIR = Path(_args.figures_dir)
+if not RESULTS_FINETUNE_DIR.is_dir():
+    raise SystemExit(
+        f"Generation results not found: {RESULTS_FINETUNE_DIR}\n"
+        f"Pass --results_dir <the --output_dir you gave run_finetuning.py>."
+    )
+FIG_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def tanimoto(smi1, smi2):
@@ -74,4 +94,4 @@ ax.spines[['top', 'right']].set_visible(False)
 
 plt.tight_layout()
 plt.savefig(FIG_DIR / 'boxplot_similarity.svg', dpi=150, bbox_inches='tight')
-plt.show()
+print(f"Figure saved → {FIG_DIR / 'boxplot_similarity.svg'}")

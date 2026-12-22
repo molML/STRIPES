@@ -92,10 +92,18 @@ def parse_stripes_string(stripes_str, max_tokens: int = 1200):
         print(f"Error parsing STRIPES string: {e}")
         return []
 
+UNKNOWN_TOKENS = Counter()
+
+
 def create_stripes_embedding(stripes_str, token2label):
     """
     Creates an embedding for a ligand based on its STRIPES tokens.
     Each token is converted to a one-hot vector and the mean is computed.
+
+    Tokens missing from the vocabulary are skipped — len(vocabulary) fixes the
+    embedding dimension, so the mapping cannot be extended here. They are
+    tallied in UNKNOWN_TOKENS and reported after the features are built;
+    rebuild the vocabulary over every corpus involved if any show up.
     """
     atoms = parse_stripes_string(stripes_str)
     
@@ -107,6 +115,8 @@ def create_stripes_embedding(stripes_str, token2label):
     
     for atom in atoms:
         for token in atom:
+            if token not in token2label:
+                UNKNOWN_TOKENS[token] += 1
             if token in token2label:
                 token_embedding = np.zeros(vocab_size)
                 label = token2label[token]
@@ -400,6 +410,14 @@ for i, stripes_str in enumerate(df['STRIPES']):
         entropy_features_list.append([0, 0])
         num_atoms_list.append(0)
         h_bond_list.append(0)
+
+if UNKNOWN_TOKENS:
+    print(f"\nWARNING: {len(UNKNOWN_TOKENS)} token(s) in the data are absent from "
+          f"{vocab_path} and were skipped ({sum(UNKNOWN_TOKENS.values())} occurrences). "
+          f"The embedding is incomplete — rebuild the token mapping over every corpus "
+          f"involved (see misc/stripes_token2label.py). Most frequent: "
+          f"{', '.join(t for t, _ in UNKNOWN_TOKENS.most_common(10))}")
+
 
 embeddings_matrix = np.array(embeddings_list)
 entropy_matrix = np.array(entropy_features_list)

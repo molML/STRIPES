@@ -9,6 +9,7 @@ per dataset with all unique pairs.
 Output: PubChem_analysis/results/input_output_tanimoto/{DATASET}_input_output_tanimoto.csv
 """
 
+import argparse
 import os
 import glob
 from pathlib import Path
@@ -23,13 +24,36 @@ from rdkit.DataStructs import FingerprintSimilarity
 # ──────────────────────────────────────────────
 BASE = Path(__file__).resolve().parent.parent
 
-BIOACT_DIR     = str(BASE / 'PubChem_analysis' / 'results')
-FINETUNE_DIR   = str(BASE / 'STRIPES2SMILES' / 'results_finetune')
-OUT_DIR        = str(BASE / 'PubChem_analysis' / 'results' / 'input_output_tanimoto')
+_parser = argparse.ArgumentParser(description=__doc__)
+_parser.add_argument(
+    "--results_dir", default=str(BASE / 'STRIPES2SMILES' / 'results_finetune'),
+    help="Directory holding <DATASET>_finetuned/comparison/generated_*.csv — the "
+         "--output_dir given to extract_test_and_generate.py (default: %(default)s).",
+)
+_parser.add_argument(
+    "--bioactivity_dir", default=str(BASE / 'PubChem_analysis' / 'results'),
+    help="Directory holding <DATASET>_bioactivity_results.csv (default: %(default)s).",
+)
+_parser.add_argument(
+    "--output_dir", default=str(BASE / 'PubChem_analysis' / 'results' / 'input_output_tanimoto'),
+    help="Where the per-dataset CSVs are written (default: %(default)s).",
+)
+_args = _parser.parse_args()
+
+BIOACT_DIR     = _args.bioactivity_dir
+FINETUNE_DIR   = _args.results_dir
+OUT_DIR        = _args.output_dir
 
 DATASETS = ['AR', 'JAK1', 'PIM1', 'PPAR']
 
+if not os.path.isdir(FINETUNE_DIR):
+    raise SystemExit(
+        f"Generation results not found: {FINETUNE_DIR}\n"
+        f"Pass --results_dir <the --output_dir you gave extract_test_and_generate.py>."
+    )
 os.makedirs(OUT_DIR, exist_ok=True)
+
+n_written = 0
 
 
 # ──────────────────────────────────────────────
@@ -89,6 +113,9 @@ for dataset in DATASETS:
     comparison_dir = os.path.join(FINETUNE_DIR, f'{dataset}_finetuned', 'comparison')
     csv_files = sorted(glob.glob(os.path.join(comparison_dir, 'generated_*.csv')))
     print(f"  Comparison files found: {len(csv_files)}")
+    if not csv_files:
+        print(f"  [WARN] No generated_*.csv in {comparison_dir} — nothing to compare. "
+              f"Check --results_dir.")
 
     # Collect unique (can_smiles, canonical_smiles) pairs
     pairs = set()
@@ -151,5 +178,13 @@ for dataset in DATASETS:
     out_path = os.path.join(OUT_DIR, f'{dataset}_input_output_tanimoto.csv')
     df_out.to_csv(out_path, index=False)
     print(f"  Saved {len(df_out)} rows → {out_path}")
+    n_written += 1
 
-print("\nDone.")
+if n_written == 0:
+    raise SystemExit(
+        "\nNo dataset produced any output. The generated_*.csv files were not found "
+        f"under {FINETUNE_DIR}, or none of the generated molecules carry bioactivity "
+        "data. Pass --results_dir / --bioactivity_dir to point at the right folders."
+    )
+
+print(f"\nDone — {n_written}/{len(DATASETS)} dataset(s) written to {OUT_DIR}.")
